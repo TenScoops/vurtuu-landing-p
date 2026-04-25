@@ -5,7 +5,7 @@
 
 import { useState, useEffect } from 'react'
 import vurtuuLogo from './assets/Vurtuu Logo.svg'
-
+import { supabase } from './lib/supabaseClient'
 const StudioLanding = ({ density = "airy" }) => {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState("idle");
@@ -49,10 +49,35 @@ const StudioLanding = ({ density = "airy" }) => {
     return () => clearInterval(id);
   }, []);
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-    setStatus(ok ? "success" : "invalid");
+    const trimmed = email.trim();
+    const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+    if (!ok) {
+      setStatus("invalid");
+      return;
+    }
+    if (!supabase) {
+      setStatus("config");
+      return;
+    }
+    setStatus("sending");
+    const { error } = await supabase
+      .from("waitlist_signups")
+      .insert({ email: trimmed.toLowerCase() });
+
+    if (error) {
+      const duplicate =
+        error.code === "23505" ||
+        /duplicate key|unique constraint/i.test(error.message ?? "");
+      if (duplicate) {
+        setStatus("success");
+        return;
+      }
+      setStatus("error");
+      return;
+    }
+    setStatus("success");
   };
 
   const pad = density === "compact" ? "st-compact" : "st-airy";
@@ -268,6 +293,13 @@ const StudioLanding = ({ density = "airy" }) => {
         .st-signup button:hover { background: #000; transform: translateX(1px); }
         .st-signup .arr { transition: transform 160ms ease; }
         .st-signup button:hover .arr { transform: translateX(3px); }
+        .st-signup button:disabled {
+          opacity: 0.55;
+          cursor: not-allowed;
+          transform: none;
+        }
+        .st-signup button:disabled:hover { background: var(--ink); transform: none; }
+        .st-signup button:disabled:hover .arr { transform: none; }
 
         .st-note {
           font-family: "JetBrains Mono", ui-monospace, monospace;
@@ -280,6 +312,7 @@ const StudioLanding = ({ density = "airy" }) => {
         }
         .st-note.invalid { color: var(--signal); }
         .st-note.success { color: var(--ok); }
+        .st-note.error, .st-note.config { color: var(--signal); }
 
         /* Community snapshot panel */
         .st-panel {
@@ -772,14 +805,20 @@ const StudioLanding = ({ density = "airy" }) => {
 
           <form className="st-signup" onSubmit={submit}>
             <input type="email" placeholder="you@domain.com - join the waitlist" value={email}
-              onChange={(e) => {setEmail(e.target.value);setStatus("idle");}} />
+              onChange={(e) => {setEmail(e.target.value);setStatus("idle");}}
+              disabled={status === "sending"} />
             
-            <button type="submit">Join Waitlist <span className="arr">→</span></button>
+            <button type="submit" disabled={status === "sending"}>
+              {status === "sending" ? "Joining…" : <>Join Waitlist <span className="arr">→</span></>}
+            </button>
           </form>
           <div className={`st-note ${status}`}>
             {status === "idle" && "Get a notification when we go live."}
             {status === "invalid" && "That doesn't look like an email — try again."}
-            {status === "success" && `Received. We'll be in touch with ${email} shortly.`}
+            {status === "sending" && "Saving your spot…"}
+            {status === "success" && `Received. We'll be in touch with ${email.trim()} shortly.`}
+            {status === "error" && "Something went wrong — try again in a moment."}
+            {status === "config" && "Waitlist is temporarily unavailable."}
           </div>
         </div>
 
